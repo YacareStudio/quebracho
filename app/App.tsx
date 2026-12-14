@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import TitleBar from './components/TitleBar';
 import ActivityBar from './components/ActivityBar';
@@ -6,9 +6,13 @@ import SideBar from './components/SideBar';
 import EditorArea from './components/EditorArea';
 import BottomPanel from './components/BottomPanel';
 import StatusBar from './components/StatusBar';
-import CommandPalette from './components/CommandPalette';
 import AIPanel from './components/AIPanel/AIPanel';
-import SettingsModal from './components/SettingsModal';
+import ErrorBoundary from './components/ErrorBoundary';
+import Toasts from './components/Toasts';
+
+// Rarely-opened overlays: loaded on first use to speed up cold start.
+const CommandPalette = lazy(() => import('./components/CommandPalette'));
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
 import { t } from './i18n';
 import { applyColorThemeToDocument } from './theme/appearance';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -214,6 +218,7 @@ export default function App() {
   const saveFile = useStore((s) => s.saveFile);
   const setCommandPaletteOpen = useStore((s) => s.setCommandPaletteOpen);
   const commandPaletteOpen = useStore((s) => s.commandPaletteOpen);
+  const settingsModalOpen = useStore((s) => s.settingsModalOpen);
   const subscribeToFsChanges = useStore((s) => s.subscribeToFsChanges);
   const openFolder = useStore((s) => s.openFolder);
   const sidebarWidth = useStore((s) => s.sidebarWidth);
@@ -510,12 +515,16 @@ export default function App() {
         style={{ gridColumn: '3', gridRow: '3' }}
       >
         <div className="flex-1 overflow-hidden min-h-0">
-          <EditorArea />
+          <ErrorBoundary name="editor">
+            <EditorArea />
+          </ErrorBoundary>
         </div>
         {bottomPanelVisible && (
           <>
             <HorizontalDivider onDrag={handleBottomDrag} />
-            <BottomPanel />
+            <ErrorBoundary name="bottom-panel">
+              <BottomPanel />
+            </ErrorBoundary>
           </>
         )}
       </div>
@@ -544,7 +553,11 @@ export default function App() {
           overflow: 'hidden',
         }}
       >
-        {aiPanelVisible && <AIPanel />}
+        {aiPanelVisible && (
+          <ErrorBoundary name="ai-panel">
+            <AIPanel />
+          </ErrorBoundary>
+        )}
       </div>
 
       {/* Row 4: StatusBar (full width) */}
@@ -552,10 +565,13 @@ export default function App() {
         {statusBarVisible && <StatusBar />}
       </div>
 
-      {/* Command Palette overlay */}
-      {commandPaletteOpen && <CommandPalette />}
+      {/* Overlays (lazy) */}
+      <Suspense fallback={null}>
+        {commandPaletteOpen && <CommandPalette />}
+        {settingsModalOpen && <SettingsModal />}
+      </Suspense>
 
-      <SettingsModal />
+      <Toasts />
     </div>
   );
 }

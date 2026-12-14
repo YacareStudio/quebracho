@@ -4,13 +4,13 @@ import { useStore } from '../store';
 import { X } from 'lucide-react';
 import type { editor } from 'monaco-editor';
 import logoUrl from '../assets/quebracho-logo.png';
-import { lspClient, getLspLanguageId } from '../lsp/client';
+import { lspClient, getLspLanguageId, getTsDefaults } from '../lsp/client';
 import ImageViewer from './ImageViewer';
 import DbQueryEditor from './DbQueryEditor';
 import FindReplaceOverlay from './FindReplaceOverlay';
 import { t } from '../i18n';
 import { defineMonacoThemes, getMonacoThemeName } from '../theme/appearance';
-import { MONO_FONT_STACK } from '../platform';
+import { MONO_FONT_STACK, formatShortcut } from '../platform';
 
 type EditorMenuCommand =
   | 'copy'
@@ -110,15 +110,15 @@ function WelcomeScreen() {
         </button>
         <div className="flex flex-col items-center gap-1 mt-4 text-quebracho-text/40 text-xs">
           <p>
-            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">Ctrl+Shift+P</kbd>{' '}
+            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">{formatShortcut('Ctrl+Shift+P')}</kbd>{' '}
             {t(uiLanguage, 'welcome.commandPalette')}
           </p>
           <p>
-            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">Ctrl+B</kbd>{' '}
+            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">{formatShortcut('Ctrl+B')}</kbd>{' '}
             {t(uiLanguage, 'welcome.toggleSidebar')}
           </p>
           <p>
-            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">Ctrl+`</kbd>{' '}
+            <kbd className="px-1.5 py-0.5 bg-quebracho-input rounded text-quebracho-text/70">{formatShortcut('Ctrl+`')}</kbd>{' '}
             {t(uiLanguage, 'welcome.toggleTerminal')}
           </p>
         </div>
@@ -148,6 +148,7 @@ function TabBar() {
   const activeTabId = useStore((s) => s.activeTabId);
   const setActiveTab = useStore((s) => s.setActiveTab);
   const promptCloseTab = useStore((s) => s.promptCloseTab);
+  const uiLanguage = useStore((s) => s.uiLanguage);
 
   if (openTabs.length === 0) return null;
 
@@ -176,6 +177,8 @@ function TabBar() {
             </span>
 
             <button
+              aria-label={t(uiLanguage, 'a11y.closeTab', { name: tab.name })}
+              title={t(uiLanguage, 'a11y.closeTab', { name: tab.name })}
               onClick={(e) => {
                 e.stopPropagation();
                 void promptCloseTab(tab.id);
@@ -233,18 +236,13 @@ function MonacoWrapper() {
     // via lspClient.applyDiagnostics() instead. Syntax validation is
     // kept ON because Monaco's parser also tokens cheap stuff (mismatched
     // braces, stray characters) we want to highlight regardless.
-    try {
-      monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
-        noSemanticValidation: true,
-        noSyntaxValidation: false,
-      });
-      monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
-        noSemanticValidation: true,
-        noSyntaxValidation: false,
-      });
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.debug('[quebracho] Monaco TS diagnostics setup skipped:', (err as Error)?.message);
+    const tsDefaults = getTsDefaults(monaco);
+    if (tsDefaults) {
+      for (const defaults of [tsDefaults.typescriptDefaults, tsDefaults.javascriptDefaults]) {
+        defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
+      }
+    } else {
+      console.debug('[quebracho] Monaco TS defaults not found; diagnostics setup skipped');
     }
 
     // Wire the LSP client into Monaco. attachMonaco is idempotent — it
@@ -367,7 +365,7 @@ function MonacoWrapper() {
         // make Monaco fire `onChange` with a STALE editor value just
         // after the next chunk lands in the store — which would clobber
         // the streamed content with the previous frame and ultimately
-        // cause `agentStreamFinalizeTab` to persist OLD content to disk.
+        // leave OLD content in the tab when the stream settles.
         //
         // We read the latest state via `getState()` so the callback's
         // dependency array stays narrow (no re-creation on every chunk).

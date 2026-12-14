@@ -62,7 +62,7 @@ export default function SettingsModal() {
           <button
             onClick={() => setOpen(false)}
             className="text-quebracho-text hover:text-quebracho-text-strong transition-colors"
-            title={t(uiLanguage, 'settings.close')}
+            title={t(uiLanguage, 'settings.close')} aria-label={t(uiLanguage, 'settings.close')}
           >
             <X size={16} />
           </button>

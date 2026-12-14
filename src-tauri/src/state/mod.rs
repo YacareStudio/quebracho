@@ -41,12 +41,15 @@ pub struct LspState {
 pub struct LiveServerHandle {
     pub stop_tx: Sender<()>,
     pub thread: std::thread::JoinHandle<()>,
+    /// Keeps the auto-reload file watcher alive while the server runs.
+    pub watcher: Option<RecommendedWatcher>,
 }
 
 #[derive(Default)]
 pub struct LiveServerState {
     pub handle: Option<LiveServerHandle>,
     pub active: bool,
+    pub port: Option<u16>,
     pub root: Option<String>,
     pub html_file: Option<String>,
     pub url: Option<String>,

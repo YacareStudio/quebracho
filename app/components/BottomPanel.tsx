@@ -374,7 +374,7 @@ export default function BottomPanel() {
         <button
           onClick={togglePanel}
           className="w-6 h-6 flex items-center justify-center hover:bg-quebracho-hover rounded"
-          title={t(uiLanguage, 'bottomPanel.closePanel')}
+          title={t(uiLanguage, 'bottomPanel.closePanel')} aria-label={t(uiLanguage, 'bottomPanel.closePanel')}
         >
           <X size={15} className="text-quebracho-text" />
         </button>

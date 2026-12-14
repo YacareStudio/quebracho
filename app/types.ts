@@ -289,6 +289,8 @@ export interface ForgeAPI {
   requestClose: () => Promise<void>;
   // App metadata / updater
   appInfo: () => Promise<{ name: string; version: string }>;
+  /** Reveal a workspace file or folder in the OS file manager. */
+  revealInFileManager: (itemPath: string) => Promise<boolean>;
   updates: {
     checkAndInstall: () => Promise<{
       status: 'up_to_date' | 'updated';
@@ -319,7 +321,7 @@ export interface ForgeAPI {
     getFileIconTheme: () => Promise<string | null>;
     setFileIconTheme: (theme: string | null) => Promise<boolean>;
   };
-  // ── Live Server (built-in HTTP server, port 5500) ───────────────────
+  // ── Live Server (built-in HTTP server, first free port in 5500–5510) ───────────────────
   liveServer: {
     /** Starts a static HTTP server rooted at the directory of the given
      *  HTML file. If a server is already running it is stopped first. */
@@ -332,6 +334,8 @@ export interface ForgeAPI {
     }>;
     /** Stops the live server (no-op if not running). */
     stop: () => Promise<boolean>;
+    /** Opens the running server's URL in the system browser. */
+    openInBrowser: () => Promise<boolean>;
     /** Returns the current live-server status. */
     status: () => Promise<{
       active: boolean;

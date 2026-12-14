@@ -1,32 +1,58 @@
 name: CI
 
 on:
-  # pull_request:
-  # push:
-  #   branches:
-  #     - main
+  pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  checks:
+  # Frontend: build, typecheck, unit tests and dependency audit (OS-independent).
+  web:
     runs-on: ubuntu-22.04
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - run: npm run typecheck
+      - run: npm run test:web
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+  # Backend: fmt + clippy + tests on the three desktop platforms, so the
+  # `#[cfg(windows)]` / `#[cfg(target_os = "macos")]` branches are compiled too.
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: Install Linux dependencies for Tauri
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -35,9 +61,19 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
+      # tauri::generate_context! needs the built frontend (frontendDist).
+      - run: npm ci
+      - run: npm run build:web
+      - run: npm run format:check
+      - run: npm run lint:rust
+      - run: npm run test:rust
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Run checks
-        run: npm run ci:check
+  # RustSec advisories and license policy for the Cargo dependency tree.
+  cargo-deny:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check advisories

@@ -77,7 +77,7 @@ export default function DiffView() {
           <button
             onClick={handleReject}
             className="text-quebracho-text hover:text-quebracho-text-strong"
-            title={t(uiLanguage, 'aiPanel.reject')}
+            title={t(uiLanguage, 'aiPanel.reject')} aria-label={t(uiLanguage, 'aiPanel.reject')}
           >
             <X size={16} />
           </button>

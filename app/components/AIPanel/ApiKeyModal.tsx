@@ -187,7 +187,7 @@ export default function ApiKeyModal() {
           <button
             onClick={close}
             className="text-quebracho-text hover:text-quebracho-text-strong"
-            title={t(uiLanguage, 'settings.close')}
+            title={t(uiLanguage, 'settings.close')} aria-label={t(uiLanguage, 'settings.close')}
           >
             <X size={16} />
           </button>
@@ -228,7 +228,7 @@ export default function ApiKeyModal() {
                           <button
                             onClick={() => setSelectedProvider(pid)}
                             className="text-[11px] text-quebracho-text-dim hover:text-quebracho-accent"
-                            title={t(uiLanguage, 'aiPanel.useProviderInForm', { name })}
+                            title={t(uiLanguage, 'aiPanel.useProviderInForm', { name })} aria-label={t(uiLanguage, 'aiPanel.useProviderInForm', { name })}
                           >
                             {t(uiLanguage, 'aiPanel.select')}
                           </button>
@@ -254,7 +254,7 @@ export default function ApiKeyModal() {
                         ) : (
                           <button
                             onClick={() => setConfirmDelete(pid)}
-                            title={t(uiLanguage, 'aiPanel.deleteApiKey', { name })}
+                            title={t(uiLanguage, 'aiPanel.deleteApiKey', { name })} aria-label={t(uiLanguage, 'aiPanel.deleteApiKey', { name })}
                             className="h-6 w-6 rounded flex items-center justify-center text-quebracho-text-dim hover:text-red-400 hover:bg-red-500/10"
                           >
                             <Trash2 size={13} />

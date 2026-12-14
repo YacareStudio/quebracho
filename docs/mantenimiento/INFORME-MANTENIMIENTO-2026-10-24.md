@@ -2,7 +2,7 @@
 
 Actualización de dependencias (npm y Rust), fixes de compatibilidad con **Linux** (sin romper Windows ni macOS) y verificación completa sobre `687b112`. Continúa `INFORME-MANTENIMIENTO-2026-08-31.md`.
 
-Las propuestas que **no** se aplicaron están en **`PROPUESTAS-MEJORAS-2026-10-24.md`**.
+Las propuestas que **no** se aplicaron están en **`PROPUESTAS-MEJORAS.md` (raíz del repo)**.
 
 ---
 

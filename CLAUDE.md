@@ -17,13 +17,16 @@ npm run typecheck    # TypeScript check only
 npm run lint:rust    # cargo clippy
 npm run lint         # typecheck + clippy
 npm run format:check # cargo fmt check
-npm run test         # cargo test (Rust only)
+npm run test         # vitest (app/**/*.test.ts) + cargo test
+npm run test:web     # frontend unit tests only (vitest)
+npm run test:rust    # Rust tests only
 npm run ci:check     # full pre-PR gate: build:web + format + lint + test
 ```
 
-Run a single Rust test:
+Run a single test:
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml <test_name>
+npx vitest run app/__tests__/<file>.test.ts
 ```
 
 Release/updater helpers (Tauri signed auto-update):
@@ -51,7 +54,9 @@ A single Zustand store (`useStore`) holds the entire app state: workspace, open 
 - **`protocol.ts`** — system prompt builder and parser. Tool calls are embedded in the model's plain-text output as `<tool>{"name":"…","args":{…}}</tool>` XML blocks. `parseAssistantTurn()` strips them from visible text and returns them as a structured list.
 - **`streamRouter.ts`** — intercepts `escribir_archivo` chunks in the live stream to pipe file content directly into the Monaco editor tab character-by-character, before the full tool call is parsed.
 
-Available agent tools (called in Spanish internally): `leer_archivo`, `escribir_archivo`, `listar_carpeta`, `buscar_en_proyecto`.
+Available agent tools (called in Spanish internally): `leer_archivo`, `escribir_archivo`, `editar_archivo` (unique search/replace, `app/ai/edits.ts`), `listar_carpeta`, `buscar_en_proyecto`.
+
+Write safety: streamed `escribir_archivo` content is only a live preview in the editor tab; the disk write happens when the tool executes, and overwriting an existing file (or creating a sensitive one, see `isSensitivePath`) needs the user's approval in the diff view. The backend rejects agent writes inside `.git/`, content over 1 MB, and any `workspace_path` that is not the workspace the backend opened (`ensure_active_workspace`).
 
 ### AI providers (`src-tauri/src/providers/`)
 
@@ -74,7 +79,8 @@ Running `/init` in the AI panel generates `PROJECT.md` at the workspace root and
 ### Other frontend systems
 
 - **LSP** (`app/lsp/client.ts`) — wraps `typescript-language-server` via the Rust backend; started/stopped with the workspace.
-- **Live Server** — embedded HTTP server (port 5500) serving static files from a workspace folder. Controlled via `liveServer.*` commands.
+- **Live Server** — embedded HTTP server (first free port in 5500–5510) serving static files from a workspace folder, with auto-reload (an injected script polls `/__quebracho/version`, bumped by a file watcher). Controlled via `liveServer.*` commands; `openInBrowser` and `revealInFileManager` use `tauri-plugin-opener` from Rust only.
+- **Notifications** (`app/notifications.ts`, `components/Toasts.tsx`) — `notify(kind, message)` shows a toast; use it instead of a bare `console.error` for errors the user should see. Panels are wrapped in `components/ErrorBoundary.tsx`.
 - **Database client** (`commands/database.rs`, `DatabasePanel.tsx`, `DbQueryEditor.tsx`) — connect and run queries against SQLite, MySQL, and PostgreSQL via `sqlx` (`AnyConnection`). Saved connections are persisted by the backend. Exposed as `database.*` commands (`testConnection`, `executeQuery`, `saveConnections`, `loadConnections`, `listSqliteTables`).
 - **i18n** (`app/i18n/index.ts`) — Spanish/English, selected via settings and persisted.
 - **Theming** (`app/theme/`) — color themes and file icon themes applied via CSS variables on the document root.
@@ -86,3 +92,5 @@ Running `/init` in the AI panel generates `PROJECT.md` at the workspace root and
 - Every PR must link an approved issue (`Closes #N`) and stay under ~400 changed lines.
 - AI agent narration and tool arguments use **Spanish** (this is intentional — the agent persona speaks Spanish).
 - The renderer uses `window.forgeAPI` everywhere; never call `invoke()` directly outside `tauri-bridge.ts`.
+- Webview capabilities (`src-tauri/capabilities/default.json`) and the CSP (`tauri.conf.json`) are minimal on purpose: prefer a Rust command over granting a plugin permission to the webview.
+- Pending improvements live in `PROPUESTAS-MEJORAS.md`; when one is done, remove it there and add a one-line entry to `CHANGELOG.md` under `[Unreleased]`.

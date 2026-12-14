@@ -130,7 +130,7 @@ export default function InputArea() {
         <div className="relative">
           <button
             onClick={() => setMenuOpen((v) => !v)}
-            title={t(uiLanguage, 'aiPanel.commandsMenu')}
+            title={t(uiLanguage, 'aiPanel.commandsMenu')} aria-label={t(uiLanguage, 'aiPanel.commandsMenu')}
             className="h-7 w-7 rounded flex items-center justify-center text-quebracho-text hover:text-quebracho-text-strong hover:bg-white/5"
           >
             <Slash size={14} />
@@ -172,7 +172,7 @@ export default function InputArea() {
         {busy ? (
           <button
             onClick={handleStop}
-            title={t(uiLanguage, 'aiPanel.stop')}
+            title={t(uiLanguage, 'aiPanel.stop')} aria-label={t(uiLanguage, 'aiPanel.stop')}
             className="h-7 w-7 rounded flex items-center justify-center bg-quebracho-input border border-quebracho-border text-quebracho-text hover:text-quebracho-text-strong"
           >
             <Square size={12} />
@@ -181,7 +181,7 @@ export default function InputArea() {
           <button
             onClick={handleSend}
             disabled={disabled || text.trim().length === 0}
-            title={t(uiLanguage, 'aiPanel.send')}
+            title={t(uiLanguage, 'aiPanel.send')} aria-label={t(uiLanguage, 'aiPanel.send')}
             className={`h-7 w-7 rounded flex items-center justify-center transition-colors
               ${disabled || text.trim().length === 0
                 ? 'bg-quebracho-input text-quebracho-text-dim cursor-not-allowed'

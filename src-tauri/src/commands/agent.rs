@@ -2,19 +2,43 @@ use crate::models::{
     AgentInitManifestFile, AgentInitResult, AgentListEntry, AgentListResult, AgentReadResult,
     AgentSearchMatch, AgentSearchResult, AgentSnapshotFile, AgentWriteResult,
 };
+use crate::state::WorkspaceState;
 use crate::utils::{
-    is_ignored_dir_name, normalize_path, read_text_file_safe, resolve_within_workspace,
+    ensure_active_workspace, is_ignored_dir_name, normalize_path, read_text_file_safe,
+    resolve_within_workspace, MAX_FILE_BYTES,
 };
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::State;
 use walkdir::WalkDir;
 
 const MAX_SNAPSHOT_FILES: usize = 120;
 const MAX_SEARCH_RESULTS: usize = 200;
 
+/// Paths the agent may never write, whatever the user approves: corrupting
+/// `.git` can destroy history, and git hooks there run arbitrary code.
+fn is_protected_agent_path(path: &std::path::Path) -> bool {
+    path.components()
+        .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+}
+
 #[tauri::command]
-pub fn agent_leer_archivo(workspace_path: String, ruta: String) -> Result<AgentReadResult, String> {
+pub fn agent_leer_archivo(
+    state: State<'_, Mutex<WorkspaceState>>,
+    workspace_path: String,
+    ruta: String,
+) -> Result<AgentReadResult, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let full = resolve_within_workspace(&workspace_path, &ruta)?;
+    let size = fs::metadata(&full)
+        .map_err(|e| format!("read file failed: {e}"))?
+        .len();
+    if size as usize > MAX_FILE_BYTES {
+        return Err(format!(
+            "file too large for the agent ({size} bytes, max {MAX_FILE_BYTES})"
+        ));
+    }
     let content = fs::read_to_string(&full).map_err(|e| format!("read file failed: {e}"))?;
     Ok(AgentReadResult {
         path: normalize_path(&full),
@@ -25,11 +49,22 @@ pub fn agent_leer_archivo(workspace_path: String, ruta: String) -> Result<AgentR
 
 #[tauri::command]
 pub fn agent_escribir_archivo(
+    state: State<'_, Mutex<WorkspaceState>>,
     workspace_path: String,
     ruta: String,
     contenido: String,
 ) -> Result<AgentWriteResult, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
+    if contenido.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "content too large ({} bytes, max {MAX_FILE_BYTES})",
+            contenido.len()
+        ));
+    }
     let full = resolve_within_workspace(&workspace_path, &ruta)?;
+    if is_protected_agent_path(&full) {
+        return Err("writing inside .git is not allowed for the agent".into());
+    }
     let existed = full.exists();
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create parent failed: {e}"))?;
@@ -44,9 +79,11 @@ pub fn agent_escribir_archivo(
 
 #[tauri::command]
 pub fn agent_listar_carpeta(
+    state: State<'_, Mutex<WorkspaceState>>,
     workspace_path: String,
     ruta: String,
 ) -> Result<AgentListResult, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let full = resolve_within_workspace(&workspace_path, &ruta)?;
     let entries = fs::read_dir(&full)
         .map_err(|e| format!("read dir failed: {e}"))?
@@ -72,9 +109,15 @@ pub fn agent_listar_carpeta(
 
 #[tauri::command]
 pub fn agent_buscar_en_proyecto(
+    state: State<'_, Mutex<WorkspaceState>>,
     workspace_path: String,
     texto: String,
 ) -> Result<AgentSearchResult, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
+    search_in_workspace(&workspace_path, &texto)
+}
+
+fn search_in_workspace(workspace_path: &str, texto: &str) -> Result<AgentSearchResult, String> {
     if texto.trim().is_empty() {
         return Err("texto is required".into());
     }
@@ -117,14 +160,18 @@ pub fn agent_buscar_en_proyecto(
     }
 
     Ok(AgentSearchResult {
-        query: texto,
+        query: texto.to_string(),
         matches,
         truncated,
     })
 }
 
 #[tauri::command]
-pub fn agent_init_context(workspace_path: String) -> Result<AgentInitResult, String> {
+pub fn agent_init_context(
+    state: State<'_, Mutex<WorkspaceState>>,
+    workspace_path: String,
+) -> Result<AgentInitResult, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let ws = PathBuf::from(&workspace_path);
     if !ws.exists() {
         return Err("workspace does not exist".into());
@@ -180,9 +227,11 @@ pub fn agent_init_context(workspace_path: String) -> Result<AgentInitResult, Str
 
 #[tauri::command]
 pub fn agent_snapshot_folder(
+    state: State<'_, Mutex<WorkspaceState>>,
     workspace_path: String,
     folder_path: String,
 ) -> Result<Vec<AgentSnapshotFile>, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let folder = resolve_within_workspace(&workspace_path, &folder_path)?;
     if !folder.exists() {
         return Err("folder does not exist".into());
@@ -222,18 +271,43 @@ pub fn agent_snapshot_folder(
 }
 
 #[tauri::command]
-pub fn agent_file_exists(workspace_path: String, ruta: String) -> Result<bool, String> {
+pub fn agent_file_exists(
+    state: State<'_, Mutex<WorkspaceState>>,
+    workspace_path: String,
+    ruta: String,
+) -> Result<bool, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let full = resolve_within_workspace(&workspace_path, &ruta)?;
     Ok(full.exists())
 }
 
 #[tauri::command]
 pub fn agent_read_file_safe(
+    state: State<'_, Mutex<WorkspaceState>>,
     workspace_path: String,
     ruta: String,
 ) -> Result<Option<String>, String> {
+    ensure_active_workspace(&state, &workspace_path)?;
     let full = resolve_within_workspace(&workspace_path, &ruta)?;
     Ok(read_text_file_safe(&full))
+}
+
+#[cfg(test)]
+mod protected_path_tests {
+    use super::is_protected_agent_path;
+    use std::path::Path;
+
+    #[test]
+    fn blocks_git_dir_only() {
+        assert!(is_protected_agent_path(Path::new(
+            "/ws/.git/hooks/pre-commit"
+        )));
+        assert!(is_protected_agent_path(Path::new("/ws/sub/.GIT/config")));
+        assert!(!is_protected_agent_path(Path::new(
+            "/ws/.github/workflows/ci.yml"
+        )));
+        assert!(!is_protected_agent_path(Path::new("/ws/src/git.ts")));
+    }
 }
 
 #[cfg(test)]
@@ -255,7 +329,7 @@ mod tests {
         fs::write(tmp.join("src").join("app.ts"), "const NEEDLE_TOKEN = 2;").unwrap();
 
         let ws = tmp.to_string_lossy().to_string();
-        let res = agent_buscar_en_proyecto(ws, "NEEDLE_TOKEN".into()).unwrap();
+        let res = search_in_workspace(&ws, "NEEDLE_TOKEN").unwrap();
 
         assert_eq!(res.matches.len(), 1, "should only match the src/ file");
         assert!(res.matches[0]

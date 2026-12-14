@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useStore } from '../store';
 import { isHtmlFile, type TreeNode } from '../types';
 import {
@@ -17,7 +17,11 @@ import {
 import { t } from '../i18n';
 import { confirmAction } from '../confirm';
 import { ExplorerNodeIcon } from '../theme/fileIcons';
-import DatabasePanel from './DatabasePanel';
+import ErrorBoundary from './ErrorBoundary';
+import { errorMessage, notify } from '../notifications';
+
+// Loaded on first use: most sessions never open the database panel.
+const DatabasePanel = lazy(() => import('./DatabasePanel'));
 import SearchPanel from './SearchPanel';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -141,6 +145,19 @@ function ContextMenu({
       <div className="context-menu-divider" />
       <div className="context-menu-item" onClick={() => { onRename(); onClose(); }}>{t(uiLanguage, 'explorer.rename')}</div>
       <div className="context-menu-item" onClick={() => { onDelete(); onClose(); }}>{t(uiLanguage, 'explorer.delete')}</div>
+      <div className="context-menu-divider" />
+      <div
+        className="context-menu-item"
+        onClick={() => {
+          const path = state.node.path;
+          onClose();
+          window.forgeAPI.revealInFileManager(path).catch((err) =>
+            notify('error', t(uiLanguage, 'errors.reveal', { error: errorMessage(err) })),
+          );
+        }}
+      >
+        {t(uiLanguage, 'explorer.revealInFileManager')}
+      </div>
     </div>
   );
 }
@@ -741,7 +758,7 @@ function ExplorerPanel() {
       {/* Top bar: folder name + add button */}
       <div className="flex items-center justify-between h-9 pl-3 pr-3 border-b border-quebracho-border/40">
         <button
-          title={workspacePath ?? undefined}
+          title={workspacePath ?? undefined} aria-label={workspacePath ?? undefined}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -755,7 +772,7 @@ function ExplorerPanel() {
 
         <button
           onClick={() => setDropdownOpen((v) => !v)}
-          title={t(uiLanguage, 'explorer.newEllipsis')}
+          title={t(uiLanguage, 'explorer.newEllipsis')} aria-label={t(uiLanguage, 'explorer.newEllipsis')}
           className="p-1 rounded hover:bg-quebracho-hover transition-colors"
         >
           <Plus size={16} className="text-quebracho-accent" />
@@ -902,20 +919,37 @@ export default function SideBar() {
   const activeSidebarPanel = useStore((s) => s.activeSidebarPanel);
   const uiLanguage = useStore((s) => s.uiLanguage);
 
+  // Mount the database panel the first time it is shown, then keep it mounted
+  // (hidden) so its connection state survives switching panels.
+  const [databaseVisited, setDatabaseVisited] = useState(activeSidebarPanel === 'database');
+  useEffect(() => {
+    if (activeSidebarPanel === 'database') setDatabaseVisited(true);
+  }, [activeSidebarPanel]);
+
   const renderTopArea = () => {
     return (
       <>
         <div style={{ display: activeSidebarPanel === 'explorer' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-          <ExplorerPanel />
+          <ErrorBoundary name="explorer">
+            <ExplorerPanel />
+          </ErrorBoundary>
         </div>
         <div style={{ display: activeSidebarPanel === 'search' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-          <SearchPanel />
+          <ErrorBoundary name="search">
+            <SearchPanel />
+          </ErrorBoundary>
         </div>
         <div style={{ display: activeSidebarPanel === 'git' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
           <PlaceholderPanel icon={<GitBranch size={36} />} title={t(uiLanguage, 'activity.sourceControl')} />
         </div>
         <div style={{ display: activeSidebarPanel === 'database' ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-          <DatabasePanel />
+          {databaseVisited && (
+            <ErrorBoundary name="database">
+              <Suspense fallback={null}>
+                <DatabasePanel />
+              </Suspense>
+            </ErrorBoundary>
+          )}
         </div>
       </>
     );

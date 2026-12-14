@@ -12,21 +12,21 @@ name = "quebracho_lib"
 path = "src/lib.rs"
 
 [build-dependencies]
-tauri-build = { version = "2.7.4", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 base64 = "0.23"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-tauri = { version = "2.12.5", features = [] }
-tauri-plugin-dialog = "2.8.3"
-tauri-plugin-updater = "2.14.0"
-notify = "8.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-updater = "2.14.1"
+notify = "9.0"
 portable-pty = "0.9"
 uuid = { version = "1.29", features = ["v4", "serde"] }
 tiny_http = "0.12"
 mime_guess = "2.0.5"
-walkdir = "2.5"
+walkdir = "3.1"
 regex = "1.13.1"
 once_cell = "1.21"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
@@ -36,6 +36,7 @@ async-trait = "0.1.92"
 keyring = "4.2"
 futures = "0.3.34"
 tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-opener = "2.7.3"
 urlencoding = "2.1"
 sqlx = { version = "0.9", features = ["runtime-tokio", "any", "mysql", "postgres", "sqlite", "chrono", "rust_decimal", "uuid", "json"] }
 tiberius = { version = "0.13.0", features = ["tokio", "tds73"] }
@@ -49,3 +50,9 @@ tokio = { version = "1", features = ["rt", "macros"] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# Smaller, faster release binary; only release builds pay the extra link time.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

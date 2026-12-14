@@ -26,6 +26,35 @@ import {
 } from './theme/appearance';
 import { confirmAction } from './confirm';
 import { platform } from './platform';
+import { errorMessage, notify } from './notifications';
+
+let lspNoticeShown = false;
+
+const baseName = (p: string): string => p.split(/[\\/]/).pop() || p;
+
+/** Log and show a translated error toast. */
+function reportError(key: string, vars: Record<string, string | number>, err: unknown): void {
+  const lang = useStore.getState().uiLanguage;
+  console.error(`[quebracho] ${key}:`, err);
+  notify('error', t(lang, key, { ...vars, error: errorMessage(err) }));
+}
+
+/** Readable message for `read_file` failures; the backend sends stable codes. */
+function reportOpenFileError(path: string, err: unknown): void {
+  const lang = useStore.getState().uiLanguage;
+  const raw = errorMessage(err);
+  const name = baseName(path);
+  if (raw.startsWith('FILE_TOO_LARGE:')) {
+    const mb = (Number(raw.split(':')[1]) / (1024 * 1024)).toFixed(1);
+    notify('warning', t(lang, 'errors.fileTooLarge', { name, size: mb }));
+  } else if (raw === 'BINARY_FILE') {
+    notify('warning', t(lang, 'errors.binaryFile', { name }));
+  } else if (raw === 'NOT_UTF8') {
+    notify('warning', t(lang, 'errors.notUtf8', { name }));
+  } else {
+    reportError('errors.openFile', { name }, err);
+  }
+}
 
 export type SelectedNodeKind = 'file' | 'directory';
 
@@ -170,8 +199,12 @@ interface EditorState {
   /** Append decoded content (raw JS string, already unescaped) to the tab
    *  whose path matches `fullPath`. */
   agentStreamAppendTab: (fullPath: string, chunk: string) => void;
-  /** After streaming completes, persist the file content to disk. */
-  agentStreamFinalizeTab: (fullPath: string) => Promise<void>;
+  /** After the write tool resolved (accepted, rejected or failed), show what
+   *  is really on disk and leave streaming mode. `diskContent === null` means
+   *  the file does not exist (e.g. a rejected new file): the tab is closed.
+   *  Streaming is only a live preview: the disk write goes through the
+   *  normal tool path, which asks for approval before overwriting a file. */
+  agentStreamSettleTab: (fullPath: string, diskContent: string | null) => void;
   /** Add / update a live-write entry on the given assistant message. */
   agentLiveWriteUpdate: (
     messageId: string,
@@ -523,7 +556,7 @@ export const useStore = create<EditorState>((set, get) => ({
       // while the agent rewrites the buffer programmatically. Without this
       // guard, Monaco's onChange races the next `agentStreamAppendTab`
       // `set()` and reverts `tab.content` back to a stale snapshot,
-      // ultimately causing `agentStreamFinalizeTab` to persist OLD content.
+      // ultimately showing OLD content when the stream settles.
       set((state) => {
         const nextStreaming = new Set(state.agentStreamingPaths);
         nextStreaming.add(fullPath);
@@ -576,72 +609,31 @@ export const useStore = create<EditorState>((set, get) => ({
     }));
   },
 
-  agentStreamFinalizeTab: async (fullPath) => {
-    const tab = get().openTabs.find((t) => t.id === fullPath || t.path === fullPath);
-    if (!tab) {
-      console.warn('[quebracho] agentStreamFinalizeTab: no tab matches', fullPath);
-      // Still clear the streaming flag for this path so a future open of
-      // the file isn't blocked by stale state.
-      set((state) => {
-        if (!state.agentStreamingPaths.has(fullPath)) return state;
-        const nextStreaming = new Set(state.agentStreamingPaths);
-        nextStreaming.delete(fullPath);
-        return { agentStreamingPaths: nextStreaming };
-      });
-      return;
-    }
-    try {
-      // Snapshot the streamed content BEFORE awaiting the disk write. If
-      // Monaco somehow fires a reverting `onChange` between now and the
-      // post-await `set()` (despite the `agentStreamingPaths` guard), we
-      // still persist the right value to `savedContent` so the tab does
-      // not show as "dirty" with stale content.
-      const streamedContent = tab.content;
-      await window.forgeAPI.writeFile(tab.path, streamedContent);
-      set((state) => {
-        const nextStreaming = new Set(state.agentStreamingPaths);
-        nextStreaming.delete(fullPath);
+  agentStreamSettleTab: (fullPath, diskContent) => {
+    set((state) => {
+      const nextStreaming = new Set(state.agentStreamingPaths);
+      nextStreaming.delete(fullPath);
+      const tab = state.openTabs.find((t) => t.id === fullPath || t.path === fullPath);
+      if (tab) {
         nextStreaming.delete(tab.path);
         nextStreaming.delete(tab.id);
-        return {
-          openTabs: state.openTabs.map((t) =>
-            t.id === tab.id
-              ? {
-                  ...t,
-                  // Force the tab content back to the streamed snapshot to
-                  // overwrite any stale onChange that may have slipped in.
-                  content: streamedContent,
-                  savedContent: streamedContent,
-                  isUnsaved: false,
-                }
-              : t,
-          ),
-          agentStreamingPaths: nextStreaming,
-        };
-      });
-    } catch (err) {
-      // Surface the failure loudly — silent failures here are the reason
-      // streamed files used to appear in tabs but never land on disk.
-      const msg = (err as Error)?.message || String(err);
-      console.error('[quebracho] agentStreamFinalizeTab failed:', tab.path, msg);
-      // Always clear the streaming flag, even on failure, so the editor
-      // returns to normal interactive editing.
-      set((state) => {
-        const nextStreaming = new Set(state.agentStreamingPaths);
-        nextStreaming.delete(fullPath);
-        nextStreaming.delete(tab.path);
-        nextStreaming.delete(tab.id);
-        return { agentStreamingPaths: nextStreaming };
-      });
-      try {
-        get().setAIStatus('idle', t(get().uiLanguage, 'aiPanel.runtimeSaveError', {
-          file: tab.name,
-          error: msg,
-        }));
-      } catch {
-        /* setAIStatus might not exist in some test paths; ignore */
       }
-    }
+      if (!tab) return { agentStreamingPaths: nextStreaming };
+      if (diskContent === null) {
+        const openTabs = state.openTabs.filter((t) => t.id !== tab.id);
+        const activeTabId =
+          state.activeTabId === tab.id ? (openTabs[openTabs.length - 1]?.id ?? null) : state.activeTabId;
+        return { openTabs, activeTabId, agentStreamingPaths: nextStreaming };
+      }
+      return {
+        openTabs: state.openTabs.map((t) =>
+          t.id === tab.id
+            ? { ...t, content: diskContent, savedContent: diskContent, isUnsaved: false }
+            : t,
+        ),
+        agentStreamingPaths: nextStreaming,
+      };
+    });
   },
 
   agentLiveWriteUpdate: (messageId, ruta, patch) => {
@@ -721,7 +713,7 @@ export const useStore = create<EditorState>((set, get) => ({
       try {
         await window.forgeAPI.watchWorkspace(resolvedFolderPath);
       } catch (err) {
-        console.error('Failed to start workspace watcher:', err);
+        reportError('errors.watcher', {}, err);
       }
 
       // Spawn typescript-language-server for the new workspace. The LSP
@@ -730,10 +722,12 @@ export const useStore = create<EditorState>((set, get) => ({
       try {
         await lspClient.startWorkspace(resolvedFolderPath);
       } catch (err) {
-        console.debug(
-          '[quebracho] LSP start skipped:',
-          (err as Error)?.message
-        );
+        console.debug('[quebracho] LSP start skipped:', err);
+      }
+      // Say once per session why completions are the basic ones.
+      if (!lspClient.isAvailable && !lspNoticeShown) {
+        lspNoticeShown = true;
+        notify('info', t(get().uiLanguage, 'errors.lspUnavailable'));
       }
 
       // Load per-project conversation history from `.quebracho/history.json`.
@@ -758,17 +752,19 @@ export const useStore = create<EditorState>((set, get) => ({
         console.debug('[quebracho] cd-to-workspace skipped:', (err as Error)?.message);
       }
     } catch (err) {
-      console.error('Failed to open folder:', err);
+      reportError('errors.openFolder', {}, err);
     }
   },
 
   openFilePath: async (filePath?: string) => {
+    let attemptedPath = typeof filePath === 'string' ? filePath : '';
     try {
       const resolvedPath =
         typeof filePath === 'string'
           ? filePath
           : await window.forgeAPI.openFile();
       if (!resolvedPath || typeof resolvedPath !== 'string') return;
+      attemptedPath = resolvedPath;
 
       const { openTabs } = get();
       const existingTab = openTabs.find((t) => t.path === resolvedPath);
@@ -783,7 +779,7 @@ export const useStore = create<EditorState>((set, get) => ({
 
       const content = await window.forgeAPI.readFile(resolvedPath);
       const language = getLanguageFromPath(resolvedPath);
-      const name = resolvedPath.split('/').pop() || resolvedPath.split('\\').pop() || resolvedPath;
+      const name = baseName(resolvedPath);
 
       const newTab: Tab = {
         id: resolvedPath,
@@ -802,7 +798,7 @@ export const useStore = create<EditorState>((set, get) => ({
         selectedKind: 'file',
       }));
     } catch (err) {
-      console.error('Failed to open file:', err);
+      reportOpenFileError(attemptedPath, err);
     }
   },
 
@@ -940,7 +936,7 @@ export const useStore = create<EditorState>((set, get) => ({
         selectedKind: 'file',
       }));
     } catch (err) {
-      console.error('Failed to open file:', err);
+      reportOpenFileError(node.path, err);
     }
   },
 
@@ -1035,7 +1031,7 @@ export const useStore = create<EditorState>((set, get) => ({
         ),
       }));
     } catch (err) {
-      console.error('Failed to save file:', err);
+      reportError('errors.saveFile', { name: tab.name }, err);
     }
   },
 
@@ -1056,7 +1052,7 @@ export const useStore = create<EditorState>((set, get) => ({
             ),
           }));
         } catch (err) {
-          console.error(`Failed to save file ${tab.path}:`, err);
+          reportError('errors.saveFile', { name: tab.name }, err);
         }
       }),
     );
@@ -1313,13 +1309,8 @@ export const useStore = create<EditorState>((set, get) => ({
         liveServerUrl: status.url,
       });
     } catch (err) {
-      console.error('Failed to start live server:', err);
-      // Surface to the user — the underlying port may be busy, etc.
-      try {
-        alert(`Live Server: ${(err as Error)?.message ?? 'error desconocido'}`);
-      } catch {
-        /* noop in non-DOM environments */
-      }
+      // Surface to the user — every port in the range may be busy, etc.
+      reportError('errors.liveServer', {}, err);
     }
   },
 
@@ -1327,7 +1318,7 @@ export const useStore = create<EditorState>((set, get) => ({
     try {
       await window.forgeAPI.liveServer.stop();
     } catch (err) {
-      console.error('Failed to stop live server:', err);
+      reportError('errors.liveServer', {}, err);
     }
     set({
       liveServerActive: false,
@@ -1413,7 +1404,7 @@ export const useStore = create<EditorState>((set, get) => ({
       await window.forgeAPI.createFile(fullPath);
       await get().refreshFileTree();
     } catch (err) {
-      console.error('Failed to create file:', err);
+      reportError('errors.createItem', { name: baseName(fullPath) }, err);
     }
   },
 
@@ -1423,7 +1414,7 @@ export const useStore = create<EditorState>((set, get) => ({
       await window.forgeAPI.createDirectory(fullPath);
       await get().refreshFileTree();
     } catch (err) {
-      console.error('Failed to create directory:', err);
+      reportError('errors.createItem', { name: baseName(fullPath) }, err);
     }
   },
 
@@ -1454,7 +1445,7 @@ export const useStore = create<EditorState>((set, get) => ({
       });
       await get().refreshFileTree();
     } catch (err) {
-      console.error('Failed to delete item:', err);
+      reportError('errors.deleteItem', {}, err);
     }
   },
 
@@ -1491,7 +1482,7 @@ export const useStore = create<EditorState>((set, get) => ({
       });
       await get().refreshFileTree();
     } catch (err) {
-      console.error('Failed to rename:', err);
+      reportError('errors.renameItem', {}, err);
     }
   },
 }));

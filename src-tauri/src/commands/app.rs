@@ -1,6 +1,44 @@
 use crate::models::{AppInfo, AppUpdateResult};
-use tauri::AppHandle;
+use crate::state::{LiveServerState, WorkspaceState};
+use crate::utils::resolve_user_path_in_workspace_nofollow;
+use std::sync::Mutex;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
+
+/// Open the running Live Server in the system browser (xdg-open / open /
+/// explorer). The URL comes from backend state, never from the renderer, so
+/// the webview cannot use this to open arbitrary URLs or programs.
+#[tauri::command]
+pub fn app_open_live_server_in_browser(
+    app: AppHandle,
+    live_state: State<'_, Mutex<LiveServerState>>,
+) -> Result<bool, String> {
+    let url = {
+        let s = live_state
+            .lock()
+            .map_err(|_| "live server state lock failed")?;
+        s.url.clone().ok_or("live server is not running")?
+    };
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("failed to open browser: {e}"))?;
+    Ok(true)
+}
+
+/// Reveal a workspace item in the OS file manager.
+#[tauri::command]
+pub fn app_reveal_in_file_manager(
+    app: AppHandle,
+    state: State<'_, Mutex<WorkspaceState>>,
+    item_path: String,
+) -> Result<bool, String> {
+    let p = resolve_user_path_in_workspace_nofollow(&state, &item_path)?;
+    app.opener()
+        .reveal_item_in_dir(&p)
+        .map_err(|e| format!("failed to open file manager: {e}"))?;
+    Ok(true)
+}
 
 #[tauri::command]
 pub fn app_info(app: AppHandle) -> Result<AppInfo, String> {

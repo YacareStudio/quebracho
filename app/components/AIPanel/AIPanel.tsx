@@ -158,7 +158,7 @@ function TopBar() {
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             className="flex items-center gap-1.5 text-quebracho-text-strong text-[13px] hover:opacity-90 min-w-0"
-            title={t(uiLanguage, 'aiPanel.changeProviderModel')}
+            title={t(uiLanguage, 'aiPanel.changeProviderModel')} aria-label={t(uiLanguage, 'aiPanel.changeProviderModel')}
           >
             <span className="flex-shrink-0">
               {providerDisplayName(activeProvider, providers)}
@@ -275,7 +275,7 @@ function TopBar() {
       </div>
       <button
         onClick={() => setApiKeyModalOpen(true)}
-        title={t(uiLanguage, 'aiPanel.addOrChangeApiKey')}
+        title={t(uiLanguage, 'aiPanel.addOrChangeApiKey')} aria-label={t(uiLanguage, 'aiPanel.addOrChangeApiKey')}
         className="h-7 w-7 rounded flex items-center justify-center text-quebracho-text hover:text-quebracho-text-strong hover:bg-white/5"
       >
         <Plus size={16} />

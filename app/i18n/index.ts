@@ -4,7 +4,7 @@ export const SUPPORTED_LANGUAGES: UILanguage[] = ['es', 'en'];
 
 const LANGUAGE_STORAGE_KEY = 'quebracho.uiLanguage';
 
-const translations = {
+export const translations = {
   es: {
     activity: {
       explorer: 'Explorador',
@@ -109,7 +109,43 @@ const translations = {
       viewShowSourceControl: 'Ver: Mostrar control de código fuente',
       viewShowDatabase: 'Ver: Mostrar base de datos',
     },
+    a11y: {
+      minimize: 'Minimizar',
+      maximize: 'Maximizar',
+      restore: 'Restaurar',
+      closeWindow: 'Cerrar ventana',
+      close: 'Cerrar',
+      closeTab: 'Cerrar pestaña {name}',
+      cancel: 'Cancelar',
+    },
+    notifications: {
+      region: 'Notificaciones',
+      dismiss: 'Cerrar notificación',
+    },
+    errors: {
+      openFile: 'No se pudo abrir {name}: {error}',
+      openFolder: 'No se pudo abrir la carpeta: {error}',
+      fileTooLarge: '{name} pesa {size} MB y supera el límite del editor (50 MB).',
+      binaryFile: '{name} es un archivo binario y no se puede abrir como texto.',
+      notUtf8: '{name} no está codificado en UTF-8; el editor solo abre texto UTF-8.',
+      saveFile: 'No se pudo guardar {name}: {error}',
+      watcher: 'No se pudo vigilar la carpeta; el explorador no se va a actualizar solo. {error}',
+      liveServer: 'Live Server: {error}',
+      createItem: 'No se pudo crear {name}: {error}',
+      deleteItem: 'No se pudo eliminar: {error}',
+      renameItem: 'No se pudo renombrar: {error}',
+      openBrowser: 'No se pudo abrir el navegador: {error}',
+      reveal: 'No se pudo abrir el gestor de archivos: {error}',
+      lspUnavailable: 'Autocompletado avanzado no disponible: falta typescript-language-server (npm i -g typescript-language-server typescript). Se usa el motor integrado.',
+    },
+    errorBoundary: {
+      title: 'Algo falló en este panel',
+      description: 'El resto de Quebracho sigue funcionando. Podés reintentar o copiar el error para reportarlo.',
+      retry: 'Reintentar',
+      copy: 'Copiar error',
+    },
     statusBar: {
+      openInBrowser: 'Abrir en el navegador',
       plainText: 'Texto plano',
       port: 'Puerto',
       liveServer: 'Live Server',
@@ -179,6 +215,7 @@ const translations = {
       replacedInFiles: 'Reemplazos: {count} en {files} archivo(s)',
     },
     explorer: {
+      revealInFileManager: 'Mostrar en el gestor de archivos',
       startLiveServer: 'Iniciar Live Server',
       stopLiveServer: 'Detener Live Server',
       newFile: 'Nuevo archivo',
@@ -417,7 +454,43 @@ const translations = {
       viewShowSourceControl: 'View: Show Source Control',
       viewShowDatabase: 'View: Show Database',
     },
+    a11y: {
+      minimize: 'Minimize',
+      maximize: 'Maximize',
+      restore: 'Restore',
+      closeWindow: 'Close window',
+      close: 'Close',
+      closeTab: 'Close tab {name}',
+      cancel: 'Cancel',
+    },
+    notifications: {
+      region: 'Notifications',
+      dismiss: 'Dismiss notification',
+    },
+    errors: {
+      openFile: 'Could not open {name}: {error}',
+      openFolder: 'Could not open the folder: {error}',
+      fileTooLarge: '{name} is {size} MB, above the editor limit (50 MB).',
+      binaryFile: '{name} is a binary file and cannot be opened as text.',
+      notUtf8: '{name} is not UTF-8 encoded; the editor only opens UTF-8 text.',
+      saveFile: 'Could not save {name}: {error}',
+      watcher: 'Could not watch the folder; the explorer will not refresh by itself. {error}',
+      liveServer: 'Live Server: {error}',
+      createItem: 'Could not create {name}: {error}',
+      deleteItem: 'Could not delete: {error}',
+      renameItem: 'Could not rename: {error}',
+      openBrowser: 'Could not open the browser: {error}',
+      reveal: 'Could not open the file manager: {error}',
+      lspUnavailable: 'Advanced completion unavailable: typescript-language-server is missing (npm i -g typescript-language-server typescript). Using the built-in engine.',
+    },
+    errorBoundary: {
+      title: 'Something failed in this panel',
+      description: 'The rest of Quebracho keeps working. You can retry or copy the error to report it.',
+      retry: 'Retry',
+      copy: 'Copy error',
+    },
     statusBar: {
+      openInBrowser: 'Open in browser',
       plainText: 'Plain Text',
       port: 'Port',
       liveServer: 'Live Server',
@@ -487,6 +560,7 @@ const translations = {
       replacedInFiles: 'Replaced {count} in {files} file(s)',
     },
     explorer: {
+      revealInFileManager: 'Reveal in file manager',
       startLiveServer: 'Start Live Server',
       stopLiveServer: 'Stop Live Server',
       newFile: 'New File',

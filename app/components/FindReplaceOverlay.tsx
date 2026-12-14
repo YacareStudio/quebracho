@@ -327,12 +327,14 @@ export default function FindReplaceOverlay({ editor }: Props) {
         </span>
         <button
           onClick={() => setMode(mode === 'find' ? 'replace' : 'find')}
-          title={t(uiLanguage, 'findReplace.toggleMode')}
+          title={t(uiLanguage, 'findReplace.toggleMode')} aria-label={t(uiLanguage, 'findReplace.toggleMode')}
           className="p-0.5 rounded text-quebracho-text-dim hover:text-quebracho-text hover:bg-quebracho-hover transition-colors"
         >
           <Replace size={12} />
         </button>
         <button
+          aria-label={t(uiLanguage, 'a11y.close')}
+          title={t(uiLanguage, 'a11y.close')}
           onClick={() => {
             setVisible(false);
             clearDecorations();
@@ -391,7 +393,7 @@ export default function FindReplaceOverlay({ editor }: Props) {
       <div className="flex items-center gap-1 pl-2 pr-2 pt-0 pb-1.5">
         <button
           onClick={() => setMatchCase(!matchCase)}
-          title={t(uiLanguage, 'findReplace.matchCase')}
+          title={t(uiLanguage, 'findReplace.matchCase')} aria-label={t(uiLanguage, 'findReplace.matchCase')}
           className={`p-0.5 rounded transition-colors ${
             matchCase
               ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -402,7 +404,7 @@ export default function FindReplaceOverlay({ editor }: Props) {
         </button>
         <button
           onClick={() => setWholeWord(!wholeWord)}
-          title={t(uiLanguage, 'findReplace.wholeWord')}
+          title={t(uiLanguage, 'findReplace.wholeWord')} aria-label={t(uiLanguage, 'findReplace.wholeWord')}
           className={`p-0.5 rounded transition-colors ${
             wholeWord
               ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -413,7 +415,7 @@ export default function FindReplaceOverlay({ editor }: Props) {
         </button>
         <button
           onClick={() => setUseRegex(!useRegex)}
-          title={t(uiLanguage, 'findReplace.useRegex')}
+          title={t(uiLanguage, 'findReplace.useRegex')} aria-label={t(uiLanguage, 'findReplace.useRegex')}
           className={`p-0.5 rounded transition-colors ${
             useRegex
               ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -427,14 +429,14 @@ export default function FindReplaceOverlay({ editor }: Props) {
 
         <button
           onClick={() => navigate('prev')}
-          title={t(uiLanguage, 'findReplace.previous')}
+          title={t(uiLanguage, 'findReplace.previous')} aria-label={t(uiLanguage, 'findReplace.previous')}
           className="p-0.5 rounded text-quebracho-text-dim hover:text-quebracho-text hover:bg-quebracho-hover transition-colors"
         >
           <ChevronUp size={12} />
         </button>
         <button
           onClick={() => navigate('next')}
-          title={t(uiLanguage, 'findReplace.next')}
+          title={t(uiLanguage, 'findReplace.next')} aria-label={t(uiLanguage, 'findReplace.next')}
           className="p-0.5 rounded text-quebracho-text-dim hover:text-quebracho-text hover:bg-quebracho-hover transition-colors"
         >
           <ChevronDown size={12} />

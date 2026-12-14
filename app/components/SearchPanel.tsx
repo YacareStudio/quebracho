@@ -181,7 +181,7 @@ export default function SearchPanel() {
             onClick={() => void handleSearch()}
             disabled={searching || !query.trim()}
             className="p-1 rounded bg-quebracho-accent/20 text-quebracho-accent hover:bg-quebracho-accent/30 transition-colors disabled:opacity-40"
-            title={t(uiLanguage, 'searchPanel.search')}
+            title={t(uiLanguage, 'searchPanel.search')} aria-label={t(uiLanguage, 'searchPanel.search')}
           >
             {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
           </button>
@@ -210,12 +210,18 @@ export default function SearchPanel() {
               replaceAllConfirm
                 ? t(uiLanguage, 'searchPanel.confirmReplaceAll')
                 : t(uiLanguage, 'searchPanel.replaceAll')
+            } aria-label={
+              replaceAllConfirm
+                ? t(uiLanguage, 'searchPanel.confirmReplaceAll')
+                : t(uiLanguage, 'searchPanel.replaceAll')
             }
           >
             {replacing ? <Loader2 size={14} className="animate-spin" /> : <Replace size={14} />}
           </button>
           {replaceAllConfirm && (
             <button
+              aria-label={t(uiLanguage, 'a11y.cancel')}
+              title={t(uiLanguage, 'a11y.cancel')}
               onClick={() => setReplaceAllConfirm(false)}
               className="p-1 rounded text-quebracho-text-dim hover:text-quebracho-text hover:bg-quebracho-hover transition-colors"
             >
@@ -228,7 +234,7 @@ export default function SearchPanel() {
         <div className="flex items-center gap-1">
           <button
             onClick={() => setMatchCase(!matchCase)}
-            title={t(uiLanguage, 'findReplace.matchCase')}
+            title={t(uiLanguage, 'findReplace.matchCase')} aria-label={t(uiLanguage, 'findReplace.matchCase')}
             className={`p-0.5 rounded transition-colors ${
               matchCase
                 ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -239,7 +245,7 @@ export default function SearchPanel() {
           </button>
           <button
             onClick={() => setWholeWord(!wholeWord)}
-            title={t(uiLanguage, 'findReplace.wholeWord')}
+            title={t(uiLanguage, 'findReplace.wholeWord')} aria-label={t(uiLanguage, 'findReplace.wholeWord')}
             className={`p-0.5 rounded transition-colors ${
               wholeWord
                 ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -250,7 +256,7 @@ export default function SearchPanel() {
           </button>
           <button
             onClick={() => setUseRegex(!useRegex)}
-            title={t(uiLanguage, 'findReplace.useRegex')}
+            title={t(uiLanguage, 'findReplace.useRegex')} aria-label={t(uiLanguage, 'findReplace.useRegex')}
             className={`p-0.5 rounded transition-colors ${
               useRegex
                 ? 'bg-quebracho-accent/20 text-quebracho-accent'
@@ -292,7 +298,7 @@ export default function SearchPanel() {
                     onClick={() => void handleReplaceInFile(filePath)}
                     disabled={replacing}
                     className="p-0.5 rounded text-quebracho-text-dim hover:text-quebracho-accent hover:bg-quebracho-hover transition-colors disabled:opacity-40 shrink-0"
-                    title={t(uiLanguage, 'searchPanel.replaceInFile')}
+                    title={t(uiLanguage, 'searchPanel.replaceInFile')} aria-label={t(uiLanguage, 'searchPanel.replaceInFile')}
                   >
                     <Replace size={10} />
                   </button>

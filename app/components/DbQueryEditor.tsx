@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { formatShortcut } from '../platform';
 import { Play, RefreshCw, Database, AlertCircle, Table2 } from 'lucide-react';
 import { useStore } from '../store';
 import type { DbQueryResult, Tab } from '../types';
@@ -158,7 +159,7 @@ export default function DbQueryEditor({ tab }: Props) {
                 : 'Write a query and press Run'}
             </p>
             <p className="text-[11px] opacity-60">
-              {uiLanguage === 'es' ? 'Ctrl+Enter para ejecutar' : 'Ctrl+Enter to run'}
+              {formatShortcut('Ctrl+Enter')} {uiLanguage === 'es' ? 'para ejecutar' : 'to run'}
             </p>
           </div>
         )}

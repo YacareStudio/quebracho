@@ -139,6 +139,7 @@ const bridge: ForgeAPI = {
     await getCurrentWindow().destroy();
   },
   appInfo: () => invoke('app_info'),
+  revealInFileManager: (itemPath) => invoke('app_reveal_in_file_manager', { itemPath }),
   updates: {
     checkAndInstall: () => invoke('app_check_for_updates'),
   },
@@ -319,6 +320,7 @@ const bridge: ForgeAPI = {
       };
     },
     stop: () => invoke('live_server_stop'),
+    openInBrowser: () => invoke('app_open_live_server_in_browser'),
     status: async () => {
       const status = await invoke<{ active: boolean; port: number | null; root: string | null; html_file: string | null; htmlFile?: string | null; url: string | null }>('live_server_status');
       return {

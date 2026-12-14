@@ -71,9 +71,57 @@ pub fn is_path_within(base: &Path, target: &Path) -> bool {
     }
 }
 
+/// Lexical checks cannot see symbolic links: `proj/link -> ~/.ssh` passes them.
+/// This resolves the deepest existing ancestor of `path` and verifies that its
+/// real location is still under the real `root`. With `follow_final`, a link at
+/// `path` itself is followed too (reads/writes go through it); without it, the
+/// link is the target (delete/rename act on the link, not on what it points to).
+pub fn ensure_real_path_within(root: &Path, path: &Path, follow_final: bool) -> Result<(), String> {
+    let Ok(root_real) = fs::canonicalize(root) else {
+        // Root does not exist (yet): nothing on disk can redirect the path.
+        return Ok(());
+    };
+    let Some(mut existing) = (if follow_final {
+        Some(path)
+    } else {
+        path.parent()
+    }) else {
+        return Ok(());
+    };
+    while fs::symlink_metadata(existing).is_err() {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => return Ok(()),
+        }
+    }
+    let real = fs::canonicalize(existing)
+        .map_err(|_| "path cannot be resolved (broken symbolic link?)".to_string())?;
+    if !is_path_within(&root_real, &real) {
+        return Err("path escapes workspace through a symbolic link".into());
+    }
+    Ok(())
+}
+
 pub fn resolve_user_path_in_workspace(
     state: &tauri::State<'_, std::sync::Mutex<crate::state::WorkspaceState>>,
     path_input: &str,
+) -> Result<PathBuf, String> {
+    resolve_user_path_in_workspace_opts(state, path_input, true)
+}
+
+/// Like [`resolve_user_path_in_workspace`], but a symbolic link at the final
+/// component is not followed. For delete/rename, which act on the link itself.
+pub fn resolve_user_path_in_workspace_nofollow(
+    state: &tauri::State<'_, std::sync::Mutex<crate::state::WorkspaceState>>,
+    path_input: &str,
+) -> Result<PathBuf, String> {
+    resolve_user_path_in_workspace_opts(state, path_input, false)
+}
+
+fn resolve_user_path_in_workspace_opts(
+    state: &tauri::State<'_, std::sync::Mutex<crate::state::WorkspaceState>>,
+    path_input: &str,
+    follow_final: bool,
 ) -> Result<PathBuf, String> {
     let watched_root = {
         let s = state.lock().map_err(|_| "workspace state lock failed")?;
@@ -96,9 +144,38 @@ pub fn resolve_user_path_in_workspace(
         if !is_path_within(&root_norm, &normalized) {
             return Err("path outside active workspace".into());
         }
+        ensure_real_path_within(&root_norm, &normalized, follow_final)?;
     }
 
     Ok(normalized)
+}
+
+/// The agent commands receive the workspace root from the renderer. Accept it
+/// only if it is the workspace the backend actually opened, so a compromised
+/// or confused renderer cannot widen the agent's reach to, say, `/`.
+pub fn ensure_active_workspace(
+    state: &tauri::State<'_, std::sync::Mutex<crate::state::WorkspaceState>>,
+    workspace_path: &str,
+) -> Result<(), String> {
+    let active = {
+        let s = state.lock().map_err(|_| "workspace state lock failed")?;
+        s.watched_path.clone()
+    };
+    let Some(active) = active else {
+        return Err("no active workspace".into());
+    };
+    if is_same_path(&active, Path::new(workspace_path)) {
+        Ok(())
+    } else {
+        Err("workspace does not match the active workspace".into())
+    }
+}
+
+/// Lexical path equality (case-insensitive on Windows).
+pub fn is_same_path(a: &Path, b: &Path) -> bool {
+    let a = normalize_lexical(a);
+    let b = normalize_lexical(b);
+    is_path_within(&a, &b) && is_path_within(&b, &a)
 }
 
 pub fn app_config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -164,6 +241,7 @@ pub fn resolve_within_workspace(workspace_path: &str, ruta: &str) -> Result<Path
     if !is_path_within(&workspace, &norm) {
         return Err("path escapes workspace".into());
     }
+    ensure_real_path_within(&workspace, &norm, true)?;
 
     Ok(norm)
 }
@@ -231,5 +309,33 @@ mod tests {
         // non-existent relative is still resolved
         let r = resolve_within_workspace(&tmp_str, "does-not-exist.txt");
         assert!(r.is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_symlink_escaping_workspace_is_rejected() {
+        let base = std::env::temp_dir().join(format!("quebracho-symlink-{}", std::process::id()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("link-dir")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), ws.join("link-file")).unwrap();
+        fs::create_dir_all(ws.join("inner")).unwrap();
+        std::os::unix::fs::symlink(ws.join("inner"), ws.join("link-inner")).unwrap();
+        let ws_str = ws.to_string_lossy().to_string();
+
+        // Through a directory link, existing or new file: rejected.
+        assert!(resolve_within_workspace(&ws_str, "link-dir/secret.txt").is_err());
+        assert!(resolve_within_workspace(&ws_str, "link-dir/new/file.txt").is_err());
+        // A file link pointing outside: rejected when followed...
+        assert!(resolve_within_workspace(&ws_str, "link-file").is_err());
+        // ...but the link itself may be deleted/renamed.
+        assert!(ensure_real_path_within(&ws, &ws.join("link-file"), false).is_ok());
+        // Links that stay inside the workspace keep working.
+        assert!(resolve_within_workspace(&ws_str, "link-inner/a.txt").is_ok());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

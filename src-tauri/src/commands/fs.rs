@@ -3,6 +3,7 @@ use crate::state::WorkspaceState;
 use crate::storage::{JsonPrefsStore, PrefsStore};
 use crate::utils::{
     is_ignored_dir_name, normalize_lexical, normalize_path, resolve_user_path_in_workspace,
+    resolve_user_path_in_workspace_nofollow,
 };
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::fs;
@@ -97,7 +98,26 @@ pub fn read_file(
     file_path: String,
 ) -> Result<String, String> {
     let safe_file = resolve_user_path_in_workspace(&state, &file_path)?;
-    fs::read_to_string(&safe_file).map_err(|e| format!("Failed to read file: {e}"))
+    read_text_for_editor(&safe_file)
+}
+
+/// Files above this size are refused: copying them over IPC into Monaco
+/// freezes the UI. The renderer maps the error code to a readable message.
+pub const MAX_EDITOR_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Read a text file for the editor. Errors carry stable codes the renderer
+/// translates: `FILE_TOO_LARGE:<bytes>`, `BINARY_FILE`, `NOT_UTF8`.
+fn read_text_for_editor(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("Failed to read file: {e}"))?;
+    if meta.len() > MAX_EDITOR_FILE_BYTES {
+        return Err(format!("FILE_TOO_LARGE:{}", meta.len()));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Failed to read file: {e}"))?;
+    // Same heuristic as git: a NUL byte near the start means binary.
+    if bytes.iter().take(8000).any(|b| *b == 0) {
+        return Err("BINARY_FILE".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "NOT_UTF8".to_string())
 }
 
 #[tauri::command]
@@ -182,8 +202,13 @@ pub fn delete_item(
     state: State<'_, Mutex<WorkspaceState>>,
     item_path: String,
 ) -> Result<bool, String> {
-    let p = resolve_user_path_in_workspace(&state, &item_path)?;
-    if p.is_dir() {
+    let p = resolve_user_path_in_workspace_nofollow(&state, &item_path)?;
+    // symlink_metadata: a link to a directory is removed as a link, never by
+    // recursing into (and deleting) whatever it points to.
+    let is_real_dir = fs::symlink_metadata(&p)
+        .map(|m| m.file_type().is_dir())
+        .unwrap_or(false);
+    if is_real_dir {
         fs::remove_dir_all(&p).map_err(|e| format!("Failed to delete directory: {e}"))?;
     } else {
         fs::remove_file(&p).map_err(|e| format!("Failed to delete file: {e}"))?;
@@ -197,7 +222,7 @@ pub fn rename_item(
     old_path: String,
     new_path: String,
 ) -> Result<bool, String> {
-    let old_safe = resolve_user_path_in_workspace(&state, &old_path)?;
+    let old_safe = resolve_user_path_in_workspace_nofollow(&state, &old_path)?;
     let new_safe = resolve_user_path_in_workspace(&state, &new_path)?;
     fs::rename(old_safe, new_safe).map_err(|e| format!("Failed to rename: {e}"))?;
     Ok(true)
@@ -261,6 +286,15 @@ pub fn watch_workspace(
     let watch_path = normalize_lexical(&PathBuf::from(dir_path.clone()));
     if !watch_path.is_dir() {
         return Err("watch path is not a directory".into());
+    }
+
+    // Record the workspace root before creating the watcher: path containment
+    // (editor and agent commands) must apply even if watching fails (e.g. the
+    // inotify limit), and must never keep pointing at the previous workspace.
+    {
+        let mut s = state.lock().map_err(|_| "workspace state lock failed")?;
+        s.watcher = None;
+        s.watched_path = Some(watch_path.clone());
     }
 
     let app_clone = app.clone();
@@ -373,6 +407,24 @@ mod tests {
         ));
         assert!(!is_in_ignored_dir(root, Path::new("/ws/src/target.ts")));
         assert!(!is_in_ignored_dir(root, Path::new("/ws/app/main.tsx")));
+    }
+
+    #[test]
+    fn test_read_text_for_editor_codes() {
+        use super::read_text_for_editor;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("quebracho-read-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("a.txt");
+        fs::write(&text, "hola\n").unwrap();
+        assert_eq!(read_text_for_editor(&text).unwrap(), "hola\n");
+        let bin = dir.join("b.bin");
+        fs::write(&bin, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();
+        assert_eq!(read_text_for_editor(&bin).unwrap_err(), "BINARY_FILE");
+        let latin1 = dir.join("c.txt");
+        fs::write(&latin1, [b'a', 0xE9, b'b']).unwrap();
+        assert_eq!(read_text_for_editor(&latin1).unwrap_err(), "NOT_UTF8");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

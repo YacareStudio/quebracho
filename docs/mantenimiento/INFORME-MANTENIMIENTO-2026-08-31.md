@@ -148,4 +148,4 @@ Sin commits: los cambios quedaron en el working tree.
 
 ---
 
-Las propuestas de mejora del análisis integral están en **`PROPUESTAS-MEJORAS-2026-08-31.md`**.
+Las propuestas de mejora del análisis integral están en **`PROPUESTAS-MEJORAS.md`** (raíz del repo; unificado).

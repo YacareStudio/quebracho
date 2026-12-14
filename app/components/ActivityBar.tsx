@@ -38,7 +38,7 @@ export default function ActivityBar() {
             <button
               key={item.id}
               onClick={() => setSidebarPanel(item.id)}
-              title={t(uiLanguage, item.title)}
+              title={t(uiLanguage, item.title)} aria-label={t(uiLanguage, item.title)}
               className={`relative h-full px-4 flex items-center justify-center transition-colors
                 ${isActive
                   ? 'text-quebracho-text-strong'
@@ -59,7 +59,7 @@ export default function ActivityBar() {
       <div className="flex items-center h-full">
         <button
           onClick={toggleAIPanel}
-          title={t(uiLanguage, 'activity.aiAgent')}
+          title={t(uiLanguage, 'activity.aiAgent')} aria-label={t(uiLanguage, 'activity.aiAgent')}
           className={`relative h-full px-3 flex items-center justify-center transition-colors
             ${aiPanelVisible
               ? 'text-quebracho-text-strong'
@@ -73,14 +73,14 @@ export default function ActivityBar() {
         </button>
         <button
           onClick={handleAccountClick}
-          title={t(uiLanguage, 'activity.account')}
+          title={t(uiLanguage, 'activity.account')} aria-label={t(uiLanguage, 'activity.account')}
           className="h-full px-3 flex items-center justify-center text-quebracho-text hover:text-quebracho-text-strong transition-colors"
         >
           <UserCircle size={18} />
         </button>
         <button
           onClick={() => setSettingsModalOpen(true)}
-          title={t(uiLanguage, 'activity.settings')}
+          title={t(uiLanguage, 'activity.settings')} aria-label={t(uiLanguage, 'activity.settings')}
           className="h-full px-3 flex items-center justify-center text-quebracho-text hover:text-quebracho-text-strong transition-colors"
         >
           <Settings size={18} />

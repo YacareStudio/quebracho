@@ -7,6 +7,7 @@
  */
 
 import { useStore } from '../store';
+import { platform } from '../platform';
 import {
   AIMessage,
   AIToolCall,
@@ -22,6 +23,8 @@ import {
 } from './protocol';
 import { AssistantStreamRouter } from './streamRouter';
 import { t } from '../i18n';
+import { errorMessage } from '../notifications';
+import { applySearchReplace, isSensitivePath } from './edits';
 
 const MAX_STEPS = 20;
 
@@ -110,6 +113,7 @@ function statusLabelFor(toolCall: ParsedToolCall): string {
     case 'leer_archivo':
       return uiText('aiPanel.runtimeToolReadFile', { path: toolCall.args.ruta || '' });
     case 'escribir_archivo':
+    case 'editar_archivo':
       return uiText('aiPanel.runtimeToolWriteFile', { path: toolCall.args.ruta || '' });
     case 'listar_carpeta':
       return uiText('aiPanel.runtimeToolListFolder', { path: toolCall.args.ruta || '.' });
@@ -145,9 +149,10 @@ async function executeTool(
         if (!ruta) throw new Error('Falta argumento "ruta".');
 
         const exists = await api.fileExists(workspacePath, ruta);
-        if (exists) {
-          // Existing file: present a diff and wait for the user's decision.
-          const before = (await api.readFileSafe(workspacePath, ruta)) ?? '';
+        // Existing files, and new files in sensitive places (secrets, agent
+        // state, CI, hooks), need the user's approval through the diff view.
+        if (exists || isSensitivePath(ruta)) {
+          const before = exists ? ((await api.readFileSafe(workspacePath, ruta)) ?? '') : '';
           const accepted = await requestDiffDecision({
             before,
             after: contenido,
@@ -169,6 +174,35 @@ async function executeTool(
             : `Archivo ${ruta} creado (${r.bytes} bytes).`,
           paths: [r.path],
         };
+      }
+
+      case 'editar_archivo': {
+        const ruta = String(toolCall.args.ruta || '');
+        const buscar = String(toolCall.args.buscar ?? '');
+        const reemplazar = String(toolCall.args.reemplazar ?? '');
+        if (!ruta) throw new Error('Falta argumento "ruta".');
+        const before = await api.readFileSafe(workspacePath, ruta);
+        if (before === null) {
+          throw new Error(`No existe ${ruta} (o supera 1 MB). Para crearlo usá escribir_archivo.`);
+        }
+        const edit = applySearchReplace(before, buscar, reemplazar);
+        if (!edit.ok) throw new Error(edit.error);
+        const accepted = await requestDiffDecision({
+          before,
+          after: edit.content,
+          ruta,
+          workspacePath,
+        });
+        if (!accepted) {
+          return {
+            result: `El usuario RECHAZÓ los cambios en ${ruta}. No se modificó el archivo.`,
+            paths: [],
+            rejected: true,
+          };
+        }
+        const r = await api.escribirArchivo(workspacePath, ruta, edit.content);
+        await refreshOpenTabFromDisk(workspacePath, ruta);
+        return { result: `Archivo ${ruta} editado (${r.bytes} bytes).`, paths: [r.path] };
       }
 
       case 'listar_carpeta': {
@@ -200,14 +234,31 @@ async function executeTool(
 
       default:
         return {
-          result: `Herramienta desconocida: ${toolCall.name}. Las disponibles son: leer_archivo, escribir_archivo, listar_carpeta, buscar_en_proyecto.`,
+          result: `Herramienta desconocida: ${toolCall.name}. Las disponibles son: leer_archivo, escribir_archivo, editar_archivo, listar_carpeta, buscar_en_proyecto.`,
           error: 'unknown_tool',
         };
     }
   } catch (err) {
-    const message = (err as Error).message || String(err);
+    const message = errorMessage(err);
     return { result: `ERROR ejecutando ${toolCall.name}: ${message}`, error: message };
   }
+}
+
+/** Absolute path of a workspace-relative `ruta` (as the editor tabs key it). */
+function toFullPath(workspacePath: string, ruta: string): string {
+  if (ruta.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(ruta)) return ruta;
+  const sep = workspacePath.includes('\\') && !workspacePath.includes('/') ? '\\' : '/';
+  const base = workspacePath.endsWith(sep) ? workspacePath : workspacePath + sep;
+  return (base + ruta).replace(/[\\/]+/g, sep);
+}
+
+/** If the file is open in a tab without unsaved edits, show the new disk content. */
+async function refreshOpenTabFromDisk(workspacePath: string, ruta: string): Promise<void> {
+  const full = toFullPath(workspacePath, ruta);
+  const tab = useStore.getState().openTabs.find((t) => t.path === full);
+  if (!tab || tab.isUnsaved) return;
+  const disk = await window.forgeAPI.agent.readFileSafe(workspacePath, ruta).catch(() => null);
+  if (disk !== null) useStore.getState().agentStreamSettleTab(full, disk);
 }
 
 /** Pushes a PendingDiff into the store and resolves when the user clicks
@@ -412,6 +463,7 @@ async function runAgentLoop(opts: {
   const ctx = await buildActiveContext();
   const systemPrompt = buildSystemPrompt({
     workspacePath,
+    platform,
     projectMd: ctx.projectMd,
     contextDescription: ctx.description,
     contextBody: ctx.body,
@@ -465,16 +517,29 @@ async function runAgentLoop(opts: {
         if (full) useStore.getState().agentStreamAppendTab(full, chunk);
       },
       onWriteEnd: (ruta) => {
-        const full = rutaToFullPath.get(ruta);
-        if (full) {
-          void useStore.getState().agentStreamFinalizeTab(full);
-        }
+        // Preview complete. Nothing is written here: the tool call below
+        // writes it, asking for approval first if the file already exists.
         useStore
           .getState()
           .agentLiveWriteUpdate(assistantId, ruta, { done: true });
       },
     });
 
+    /** Replace a streamed preview with what is really on disk. */
+    const settleStreamed = async (ruta: string) => {
+      const full = rutaToFullPath.get(ruta);
+      if (!full || !streamedRutas.has(ruta)) return;
+      streamedRutas.delete(ruta);
+      const disk = await window.forgeAPI.agent
+        .readFileSafe(workspacePath, ruta)
+        .catch(() => null);
+      useStore.getState().agentStreamSettleTab(full, disk);
+    };
+    const settleAllStreamed = async () => {
+      for (const ruta of Array.from(streamedRutas)) await settleStreamed(ruta);
+    };
+
+    try {
     // Always read the latest provider/model right before we send. This way,
     // if the user switches model between agent steps, the next request uses
     // the new selection without waiting for the loop to restart.
@@ -542,26 +607,9 @@ async function runAgentLoop(opts: {
 
       useStore.getState().setAIStatus('running_tool', statusLabelFor(tc));
 
-      // If this `escribir_archivo` was already streamed live into the
-      // editor (and saved by `agentStreamFinalizeTab`), skip the redundant
-      // write but still push a synthetic result so the model loop
-      // continues coherently.
-      const ruta = String(tc.args.ruta || '');
-      if (
-        tc.name === 'escribir_archivo' &&
-        ruta &&
-        streamedRutas.has(ruta)
-      ) {
-        refreshTool({ done: true, paths: [ruta] });
-        pendingResults.push({
-          resultText: `Archivo ${ruta} escrito mediante streaming en tiempo real (${(
-            String(tc.args.contenido ?? '')
-          ).length} bytes).`,
-        });
-        continue;
-      }
-
       const exec = await executeTool(workspacePath, tc);
+      // A streamed write was only a preview: now show the real outcome.
+      if (tc.name === 'escribir_archivo') await settleStreamed(String(tc.args.ruta || ''));
       refreshTool({
         done: true,
         paths: exec.paths,
@@ -572,6 +620,11 @@ async function runAgentLoop(opts: {
     }
 
     useStore.getState().setAIStatus('streaming', uiText('aiPanel.runtimeProcessingResults'));
+    } finally {
+      // Aborted/errored streams or unmatched previews must not leave tabs
+      // stuck in streaming mode with partial content.
+      await settleAllStreamed();
+    }
   }
 
   pushSystemNotice(uiText('aiPanel.runtimeMaxStepsReached', { steps: MAX_STEPS }));
@@ -710,7 +763,7 @@ async function runInit(): Promise<void> {
     }
   } catch (err) {
     pushSystemNotice(
-      uiText('aiPanel.runtimeInitCreateFailed', { error: (err as Error).message }),
+      uiText('aiPanel.runtimeInitCreateFailed', { error: errorMessage(err) }),
     );
   }
   store.setAIStatus('idle');

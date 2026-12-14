@@ -293,7 +293,7 @@ export default function DatabasePanel() {
             setShowForm(!showForm);
             resetForm();
           }}
-          title={t(uiLanguage, 'database.addConnection')}
+          title={t(uiLanguage, 'database.addConnection')} aria-label={t(uiLanguage, 'database.addConnection')}
           className="h-5 w-5 flex items-center justify-center rounded text-quebracho-text hover:text-quebracho-text-strong hover:bg-quebracho-hover transition-colors"
         >
           <span className="text-[13px] leading-none">+</span>
@@ -343,7 +343,7 @@ export default function DatabasePanel() {
                         startRename(conn);
                       }}
                       className="opacity-0 group-hover:opacity-60 hover:!opacity-100 text-quebracho-text-dim transition-opacity"
-                      title={t(uiLanguage, 'titleBar.editRename')}
+                      title={t(uiLanguage, 'titleBar.editRename')} aria-label={t(uiLanguage, 'titleBar.editRename')}
                     >
                       <Pencil size={11} />
                     </button>
@@ -353,7 +353,7 @@ export default function DatabasePanel() {
                         void handleRemoveConnection(conn);
                       }}
                       className="opacity-0 group-hover:opacity-60 hover:!opacity-100 text-quebracho-text-dim hover:text-red-400 transition-opacity"
-                      title={t(uiLanguage, 'database.removeConnection')}
+                      title={t(uiLanguage, 'database.removeConnection')} aria-label={t(uiLanguage, 'database.removeConnection')}
                     >
                       <X size={11} />
                     </button>

@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { formatShortcut } from '../platform';
 import { useStore } from '../store';
 import type { Command } from '../types';
 import { t } from '../i18n';
@@ -104,7 +105,7 @@ export default function CommandPalette() {
                 <span>{cmd.label}</span>
                 {cmd.shortcut && (
                   <span className="text-quebracho-text/50 text-[12px] ml-4 flex-shrink-0">
-                    {cmd.shortcut}
+                    {formatShortcut(cmd.shortcut)}
                   </span>
                 )}
               </div>

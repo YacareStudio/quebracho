@@ -42,6 +42,42 @@ export function pathToFileUri(p: string): string {
   );
 }
 
+/** Canonical form of a file:// URI for comparisons. Servers (vscode-uri),
+ *  Monaco and `pathToFileUri` percent-encode differently (`c%3A` vs `C:`,
+ *  `%28` vs `(`…), so URIs are compared decoded, with the drive letter
+ *  lower-cased. Never sent over the wire. */
+export function uriKey(uri: string): string {
+  let s: string;
+  try {
+    s = decodeURIComponent(uri);
+  } catch {
+    s = uri;
+  }
+  return s.replace(/^file:\/\/\/([a-zA-Z]):/, (_m, d: string) => `file:///${d.toLowerCase()}:`);
+}
+
+type TsDefaults = {
+  setModeConfiguration(c: Record<string, boolean>): void;
+  setDiagnosticsOptions(o: { noSemanticValidation?: boolean; noSyntaxValidation?: boolean }): void;
+};
+
+/**
+ * Monaco's TypeScript defaults. Since monaco-editor 0.55 they live in the
+ * top-level `monaco.typescript` namespace; `monaco.languages.typescript` is
+ * only a `{ deprecated: true }` stub, so code using it silently did nothing.
+ */
+export function getTsDefaults(
+  monaco: Monaco
+): { typescriptDefaults: TsDefaults; javascriptDefaults: TsDefaults } | null {
+  const m = monaco as unknown as {
+    typescript?: { typescriptDefaults?: TsDefaults; javascriptDefaults?: TsDefaults };
+    languages?: { typescript?: { typescriptDefaults?: TsDefaults; javascriptDefaults?: TsDefaults } };
+  };
+  const ns = m.typescript?.typescriptDefaults ? m.typescript : m.languages?.typescript;
+  if (!ns?.typescriptDefaults || !ns.javascriptDefaults) return null;
+  return { typescriptDefaults: ns.typescriptDefaults, javascriptDefaults: ns.javascriptDefaults };
+}
+
 /** Map a file path to the LSP `languageId`. Returns null for paths the
  *  TypeScript language server doesn't care about — callers should skip
  *  LSP traffic for those. */
@@ -280,6 +316,7 @@ class LspClient {
     this.diagnosticsDispose = window.forgeAPI.lsp.onDiagnostics(
       (params: LspPublishDiagnosticsParams) => this.applyDiagnostics(params)
     );
+    this.applyBuiltinTsMode();
   }
 
   /** Tell the main process to spawn the language server for `workspacePath`.
@@ -292,14 +329,55 @@ class LspClient {
       await window.forgeAPI.lsp.start(workspacePath);
       this.workspaceStarted = true;
     } catch (err) {
-      console.warn('[quebracho:lsp] start failed:', (err as Error)?.message);
+      console.warn('[quebracho:lsp] start failed:', err);
       this.workspaceStarted = false;
+    }
+    this.applyBuiltinTsMode();
+  }
+
+  /** Whether `typescript-language-server` is running for the workspace. */
+  get isAvailable(): boolean {
+    return this.workspaceStarted;
+  }
+
+  /**
+   * Avoid two TypeScript engines answering at once. With the LSP running,
+   * Monaco's built-in TS worker stops providing completions, hovers and
+   * diagnostics (they came out duplicated); without it (no Node, or the
+   * server is missing) the built-in worker stays as the fallback.
+   */
+  private applyBuiltinTsMode(): void {
+    const ts = this.monaco ? getTsDefaults(this.monaco) : null;
+    if (!ts) return;
+    const builtin = !this.workspaceStarted;
+    const mode = {
+      completionItems: builtin,
+      hovers: builtin,
+      diagnostics: builtin,
+      // Features the LSP client does not provide stay on the built-in worker.
+      documentSymbols: true,
+      definitions: true,
+      references: true,
+      documentHighlights: true,
+      rename: true,
+      documentRangeFormattingEdits: true,
+      signatureHelp: true,
+      onTypeFormattingEdits: true,
+      codeActions: true,
+      inlayHints: true,
+    };
+    try {
+      ts.typescriptDefaults.setModeConfiguration(mode);
+      ts.javascriptDefaults.setModeConfiguration(mode);
+    } catch (err) {
+      console.debug('[quebracho:lsp] setModeConfiguration failed:', err);
     }
   }
 
   /** Stop the language server and clear all markers / doc state. */
   async stopWorkspace(): Promise<void> {
     this.workspaceStarted = false;
+    this.applyBuiltinTsMode();
     this.resetDocState();
     this.clearAllMarkers();
     try {
@@ -411,20 +489,11 @@ class LspClient {
     // We pass `path={tab.path}` to <Editor>, so model.uri.path is the OS path
     // (URL-decoded by Monaco). Convert it back to a proper file:// URI.
     // model.uri can also be of scheme 'file' already if Monaco picks that up.
+    // Always rebuild with `pathToFileUri` (never `u.toString()`): Monaco
+    // encodes differently and the URI must match the one sent in didOpen.
     const u = model.uri;
-    if (!u) return null;
-    // If Monaco produced something like `inmemory://` (default), bail.
-    if (u.scheme && u.scheme !== 'file' && u.path && u.path.startsWith('/')) {
-      // Treat path-only URIs as filesystem paths.
-      return pathToFileUri(u.path);
-    }
-    if (u.scheme === 'file') {
-      return u.toString();
-    }
-    if (u.path) {
-      return pathToFileUri(u.path);
-    }
-    return null;
+    if (!u || !u.path) return null;
+    return pathToFileUri(u.path);
   }
 
   private async provideCompletions(
@@ -530,9 +599,10 @@ class LspClient {
   private findModelForUri(uri: string): MonacoNS.editor.ITextModel | null {
     if (!this.monaco) return null;
     const models = this.monaco.editor.getModels();
+    const key = uriKey(uri);
     for (const m of models) {
       const mu = this.modelToFileUri(m);
-      if (mu === uri) return m;
+      if (mu && uriKey(mu) === key) return m;
     }
     return null;
   }

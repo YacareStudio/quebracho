@@ -20,6 +20,7 @@ fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(WorkspaceState::default()))
         .manage(Mutex::new(TerminalState::default()))
@@ -49,6 +50,8 @@ fn main() {
             ui_set_file_icon_theme,
             app_info,
             app_check_for_updates,
+            app_open_live_server_in_browser,
+            app_reveal_in_file_manager,
             terminal_create,
             terminal_write,
             terminal_send_command,

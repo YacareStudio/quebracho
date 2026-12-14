@@ -1,12 +1,12 @@
 import { useStore } from '../store';
-import { Bell, GitBranch, AlertCircle, CheckCircle2, Globe } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Globe, ExternalLink } from 'lucide-react';
+import { errorMessage, notify } from '../notifications';
 import { t } from '../i18n';
 
 export default function StatusBar() {
   const cursorPosition = useStore((s) => s.cursorPosition);
   const openTabs = useStore((s) => s.openTabs);
   const activeTabId = useStore((s) => s.activeTabId);
-  const workspacePath = useStore((s) => s.workspacePath);
   const togglePanel = useStore((s) => s.togglePanel);
   const liveServerActive = useStore((s) => s.liveServerActive);
   const liveServerPort = useStore((s) => s.liveServerPort);
@@ -36,12 +36,6 @@ export default function StatusBar() {
     >
       {/* Left */}
       <div className="flex items-center gap-3">
-        {workspacePath && (
-          <div className="flex items-center gap-1 hover:text-quebracho-text-strong transition-colors cursor-default">
-            <GitBranch size={12} />
-            <span>main</span>
-          </div>
-        )}
 
         <button
           onClick={togglePanel}
@@ -55,7 +49,7 @@ export default function StatusBar() {
 
         <button
           onClick={() => toggleLiveServer()}
-          title={liveServerTitle}
+          title={liveServerTitle} aria-label={liveServerTitle}
           className="flex items-center gap-1 hover:text-quebracho-text-strong px-1 rounded transition-colors"
         >
           <Globe size={12} style={{ color: liveServerColor }} />
@@ -68,6 +62,21 @@ export default function StatusBar() {
             {liveServerLabel}
           </span>
         </button>
+        {liveServerActive && (
+          <button
+            type="button"
+            onClick={() => {
+              window.forgeAPI.liveServer.openInBrowser().catch((err) =>
+                notify('error', t(uiLanguage, 'errors.openBrowser', { error: errorMessage(err) })),
+              );
+            }}
+            title={t(uiLanguage, 'statusBar.openInBrowser')}
+            aria-label={t(uiLanguage, 'statusBar.openInBrowser')}
+            className="flex items-center hover:text-quebracho-text-strong px-1 rounded transition-colors"
+          >
+            <ExternalLink size={12} aria-hidden />
+          </button>
+        )}
       </div>
 
       {/* Right */}
@@ -86,10 +95,6 @@ export default function StatusBar() {
             <span>{displayLanguage}</span>
           </>
         )}
-
-        <button className="flex items-center hover:text-quebracho-text-strong px-1 rounded transition-colors">
-          <Bell size={12} />
-        </button>
       </div>
     </div>
   );

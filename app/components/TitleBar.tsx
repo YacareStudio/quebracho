@@ -4,6 +4,7 @@ import { Check, ChevronRight, Copy, Minus, Square, X } from 'lucide-react';
 import logoUrl from '../assets/quebracho-logo.png';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { t } from '../i18n';
+import { formatShortcut } from '../platform';
 
 type EditorMenuCommand =
   | 'copy'
@@ -639,7 +640,7 @@ export default function TitleBar() {
             </div>
 
             <div className="flex items-center gap-2 text-[11px] opacity-70">
-              {item.shortcut ? <span>{item.shortcut}</span> : null}
+              {item.shortcut ? <span>{formatShortcut(item.shortcut)}</span> : null}
               {itemHasSubmenu ? <ChevronRight size={12} /> : null}
             </div>
 
@@ -719,12 +720,16 @@ export default function TitleBar() {
       <div className="flex items-center h-full no-drag">
         <button
           onClick={handleMinimize}
+          title={t(uiLanguage, 'a11y.minimize')}
+          aria-label={t(uiLanguage, 'a11y.minimize')}
           className="w-[2.875rem] h-full flex items-center justify-center hover:bg-white/10 transition-colors"
         >
           <Minus size={16} className="text-quebracho-text" />
         </button>
         <button
           onClick={handleMaximize}
+          title={t(uiLanguage, isMaximized ? 'a11y.restore' : 'a11y.maximize')}
+          aria-label={t(uiLanguage, isMaximized ? 'a11y.restore' : 'a11y.maximize')}
           className="w-[2.875rem] h-full flex items-center justify-center hover:bg-white/10 transition-colors"
         >
           {isMaximized ? (
@@ -735,6 +740,8 @@ export default function TitleBar() {
         </button>
         <button
           onClick={handleClose}
+          title={t(uiLanguage, 'a11y.closeWindow')}
+          aria-label={t(uiLanguage, 'a11y.closeWindow')}
           className="w-[2.875rem] h-full flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
         >
           <X size={16} className="text-quebracho-text" />
